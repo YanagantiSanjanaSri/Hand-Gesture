@@ -3,22 +3,28 @@ import mediapipe as mp
 import pyautogui
 import numpy as np
 
-# Screen size
-screen_width, screen_height = pyautogui.size()
+pyautogui.FAILSAFE = False
 
-# Initialize MediaPipe
 mp_hands = mp.solutions.hands
 hands = mp_hands.Hands(max_num_hands=1)
 mp_draw = mp.solutions.drawing_utils
 
 cap = cv2.VideoCapture(0)
 
-# Smooth movement variables
-prev_x, prev_y = 0, 0
-smoothening = 7
+prev_y = 0
 
-def get_distance(p1, p2):
-    return np.hypot(p2[0] - p1[0], p2[1] - p1[1])
+def fingers_up(lm_list):
+    fingers = []
+
+    # Thumb (optional ignore)
+    fingers.append(1 if lm_list[4][0] < lm_list[3][0] else 0)
+
+    # Other fingers
+    tips = [8, 12, 16, 20]
+    for tip in tips:
+        fingers.append(1 if lm_list[tip][1] < lm_list[tip-2][1] else 0)
+
+    return fingers
 
 while True:
     success, frame = cap.read()
@@ -33,43 +39,36 @@ while True:
 
     if results.multi_hand_landmarks:
         for hand_landmarks in results.multi_hand_landmarks:
-            lm_list = []
 
+            lm_list = []
             for id, lm in enumerate(hand_landmarks.landmark):
                 cx, cy = int(lm.x * w), int(lm.y * h)
                 lm_list.append((cx, cy))
 
-            if lm_list:
-                index_finger = lm_list[8]
-                middle_finger = lm_list[12]
+            fingers = fingers_up(lm_list)
 
-                # Draw circles
-                cv2.circle(frame, index_finger, 10, (0,255,0), -1)
-                cv2.circle(frame, middle_finger, 10, (0,255,0), -1)
+            # ✌ Scroll Mode → Only Index + Middle finger up
+            if fingers[1] == 1 and fingers[2] == 1 and fingers[3] == 0 and fingers[4] == 0:
 
-                # Convert coordinates
-                screen_x = np.interp(index_finger[0], (0, w), (0, screen_width))
-                screen_y = np.interp(index_finger[1], (0, h), (0, screen_height))
+                current_y = lm_list[8][1]
 
-                # Smooth movement
-                curr_x = prev_x + (screen_x - prev_x) / smoothening
-                curr_y = prev_y + (screen_y - prev_y) / smoothening
+                if prev_y != 0:
+                    diff = prev_y - current_y
 
-                pyautogui.moveTo(curr_x, curr_y)
-                prev_x, prev_y = curr_x, curr_y
+                    # Scroll sensitivity
+                    if abs(diff) > 5:
+                        pyautogui.scroll(int(diff * 3))
 
-                # Click detection (pinch)
-                distance = get_distance(index_finger, middle_finger)
+                prev_y = current_y
 
-                if distance < 40:
-                    cv2.putText(frame, "CLICK", (50, 100),
-                                cv2.FONT_HERSHEY_SIMPLEX, 2, (0,0,255), 3)
-                    pyautogui.click()
-                    pyautogui.sleep(0.2)
+                cv2.putText(frame, "SCROLL MODE", (50, 100),
+                            cv2.FONT_HERSHEY_SIMPLEX, 1, (255, 0, 0), 3)
+            else:
+                prev_y = 0
 
             mp_draw.draw_landmarks(frame, hand_landmarks, mp_hands.HAND_CONNECTIONS)
 
-    cv2.imshow("Virtual Mouse", frame)
+    cv2.imshow("Scroll Control", frame)
 
     if cv2.waitKey(1) & 0xFF == 27:
         break
